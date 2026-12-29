@@ -1,0 +1,6 @@
+numpy
+pillow
+opencv-python-headless
+imageio-ffmpeg
+fal-client>=1,<2
+faster-whisper

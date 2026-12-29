@@ -1,0 +1,8 @@
+{
+  "name": "estudio-3d-hey",
+  "owner": { "name": "Yan Pedro (Hey Investidor)", "url": "https://www.instagram.com/heyinvestidor/" },
+  "metadata": { "description": "Estúdio 3D do Hey: vídeos animados com o Claude Code." },
+  "plugins": [
+    { "name": "estudio-3d", "source": "./", "description": "Vídeos verticais em animação 3D, do roteiro ao arquivo pronto.", "version": "1.0.0" }
+  ]
+}
