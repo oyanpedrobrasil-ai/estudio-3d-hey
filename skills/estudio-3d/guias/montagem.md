@@ -1,14 +1,14 @@
 # Montagem e entrega
 
-1. `montar.py EP info`: tempos e em que segundo cada frase encaixa na boca. Onde aparecer **CONFERIR A BOCA**, olhar o clipe e, se precisar, pôr `"voz_em": segundo` no plano.
+1. `montar.py EP info`: tempos e em que segundo cada frase encaixa na boca. Onde aparecer **CONFERIR A BOCA**, olhar o clipe e, se precisar, pôr `"voz_em": segundo` no plano (com pausa no meio da fala, um tempo por frase). Onde aparecer **CONFERIR A LEGENDA**, tirar uma `foto` nesse segundo; se estiver errada, corrigir os tempos em `vozes/prontas/ID.json`.
 2. Efeitos e música, abaixo.
 3. `montar.py EP foto FINAL 1.0 5.5 ...`: fotos com legenda. Conferir se não cobre rosto nem sai da área livre.
-4. `montar.py EP tudo`: gera com e sem legenda pra cada final, em `saida/`.
+4. `montar.py EP tudo`: gera com e sem legenda pra cada final, em `saida/`. Leva alguns minutos, mais se o computador estiver cheio de coisa aberta: rodar em segundo plano e avisar.
 5. `montar.py EP conferir`: ouve o vídeo pronto e compara com o roteiro. Abaixo de 90%, descobrir o motivo.
 6. Assistir por folha de quadros, do começo ao fim, antes de mandar.
 
 ## Ritmo
-Refazendo um vídeo, o original manda: comparar o `info` com `referencia/planos.json` e acertar com `trecho` e `folga` até cada plano ficar perto da duração dele. Música do mesmo clima, entrando no mesmo ponto.
+Refazendo um vídeo, o original manda: com `dura` em cada plano, a montagem já segue a duração dele. O `info` avisa onde ficou diferente; quando é a fala que precisa de mais tempo, tudo bem. Música do mesmo clima, entrando no mesmo ponto.
 
 Corte seco no fim da frase, sem sobra de reação. Aproximação lenta em quase todo plano (`zoom` de 1.0 até 1.12 a 1.3). A câmera fica em quem fala.
 

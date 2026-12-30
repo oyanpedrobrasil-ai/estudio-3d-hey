@@ -109,6 +109,7 @@ class Episodio:
                 if not p.get(c): e.append(f"Plano {i}: falta '{c}'.")
             s = p.get("segundos", 0)
             if not isinstance(s, int) or not 2 <= s <= 15: e.append(f"Plano {i}: 'segundos' tem que ser número inteiro, de 2 a 15.")
+            if "dura" in p and (not isinstance(p["dura"], (int, float)) or not 0 < p["dura"] <= s): e.append(f"Plano {i}: 'dura' tem que ser maior que 0 e no máximo {s}, igual a 'segundos'.")
             for q in p.get("personagens", []):
                 if q not in gente: e.append(f"Plano {i}: personagem '{q}' não está descrito em 'personagens'.")
             if p.get("fala") and p.get("narracao"): e.append(f"Plano {i}: usar 'fala' ou 'narracao', não os dois.")

@@ -36,7 +36,7 @@ def tempos(ep, i):
         if d["texto"] == texto and abs(d["dur"] - len(x) / SR) < .01: return d["palavras"]
     alvo = texto.split(); ouv = ouvir(x[::3], texto); t = [None] * len(alvo)
     for b in difflib.SequenceMatcher(None, [limpo(p) for p in alvo], [limpo(o[0]) for o in ouv], autojunk=False).get_matching_blocks():
-        for k in range(b.size): t[b.a + k] = [ouv[b.b + k][1], ouv[b.b + k][2]]
+        for k in range(b.size): t[b.a + k] = [float(ouv[b.b + k][1]), float(ouv[b.b + k][2])]
     dur = len(x) / SR; k = 0
     while k < len(alvo):                      # palavra que não foi entendida: divide o espaço pelo tamanho
         if t[k]: k += 1; continue
@@ -44,10 +44,18 @@ def tempos(ep, i):
         while f < len(alvo) and not t[f]: f += 1
         a = t[k - 1][1] if k else 0.0; b = t[f][0] if f < len(alvo) else dur; b = max(b, a + .05 * (f - k))
         peso = np.cumsum([0] + [len(p) for p in alvo[k:f]]) / sum(len(p) for p in alvo[k:f])
+        if (b - a) / (f - k) < .1:             # não sobrou tempo pra elas: a escuta falhou, vale o tamanho das palavras
+            t = pelo_tamanho(x, alvo); break
         for n in range(k, f): t[n] = [a + (b - a) * peso[n - k], a + (b - a) * peso[n - k + 1]]
         k = f
     r = [[p, round(a, 3), round(b, 3)] for p, (a, b) in zip(alvo, t)]
     g.write_text(json.dumps({"texto": texto, "dur": dur, "palavras": r}, ensure_ascii=False), encoding="utf-8"); return r
+
+
+def pelo_tamanho(x, alvo):
+    """Divide a fala pelo tamanho das palavras, contando só onde há voz e pulando as pausas."""
+    e = envelope(x); on = np.flatnonzero(e > e.max() * .03); corte = np.cumsum([0] + [len(p) for p in alvo]) / sum(map(len, alvo)) * (len(on) - 1)
+    return [[float(on[int(a) + (k > 0)]) / 100, float(on[int(b)] + 1) / 100] for k, (a, b) in enumerate(zip(corte, corte[1:]))]
 
 
 def frases(v):
@@ -64,8 +72,11 @@ def achar_boca(ep, i):
     """Em que segundo do clipe entra cada frase. Compara a nossa voz com a voz que saiu no clipe.
     Devolve ([(começo na voz, fim na voz, segundo no clipe)], nota de 0 a 1)."""
     p = ep.por_id[i]; liso = lambda x: np.convolve(x, np.ones(7) / 7, "same"); cru = envelope(ler_som(ep.voz(i))); s = ler_som(ep.clipe(i))
-    if "voz_em" in p: return [(0.0, len(cru) / 100, float(p["voz_em"]))], 1.0
-    F = frases(cru)
+    F = frases(cru); em = p.get("voz_em")
+    if isinstance(em, list):                  # um tempo pra cada frase
+        if len(em) != len(F): sys.exit(f"Plano {i}: 'voz_em' tem {len(em)} tempo(s), mas a voz tem {len(F)} frase(s).")
+        return [(a / 100, b / 100, float(k)) for (a, b), k in zip(F, em)], 1.0
+    if em is not None: return [(0.0, len(cru) / 100, float(em))], 1.0
     if len(s) < SR // 2: return [(0.0, len(cru) / 100, RESPIRO)], 0.0
     c = liso(np.concatenate([envelope(s), np.zeros(60)])); cru = liso(cru); R = []; notas = []; desvio = None; livre = 0
     for a, b in F:
@@ -77,7 +88,22 @@ def achar_boca(ep, i):
             if n > 0 and (r := float((q * v).sum() / n)) > melhor[1]: melhor = (k, r)
         k = melhor[0] if melhor[1] > .5 else a + (desvio if desvio is not None else int(RESPIRO * 100))
         k = max(k, livre); desvio = k - a; livre = k + b - a; notas.append(melhor[1]); R.append((a / 100, b / 100, k / 100))
+    if min(notas) < .6 and (P := pelas_palavras(ep, i, F, s)): return P
     return R, min(notas)
+
+
+def pelas_palavras(ep, i, F, s):
+    """O clipe falou em outro ritmo: ouve o clipe e encaixa cada frase pelas palavras dela."""
+    pal = tempos(ep, i); ouv = ouvir(s[::3, 0], ep.dito(i)["texto"]); par = {}
+    for b in difflib.SequenceMatcher(None, [limpo(p[0]) for p in pal], [limpo(o[0]) for o in ouv], autojunk=False).get_matching_blocks():
+        for k in range(b.size): par[b.a + k] = ouv[b.b + k]
+    if len(par) < .7 * len(pal): return None
+    R = []; livre = 0
+    for a, b in ((a / 100, b / 100) for a, b in F):
+        d = [(o[1] + o[2] - p[1] - p[2]) / 2 for k, p in enumerate(pal) if (o := par.get(k)) and a <= (p[1] + p[2]) / 2 <= b]
+        if not d: return None
+        k = max(livre, a + float(np.median(d))); livre = k + b - a; R.append((a, b, k))
+    return R, len(par) / len(pal)
 
 
 def no_clipe(R, t):
@@ -106,6 +132,10 @@ def linha(ep, final, _g={}):
                 if a + em + v > dur: sys.exit(f"Plano {i}: a narração não cabe no clipe. Diminuir 'em' ou o começo do 'trecho', ou encurtar o texto.")
                 boca, nota = [(0.0, v, a + em)], 1.0
             else: a, b = p.get("trecho", [.1, dur - .1])
+            falta = p.get("dura", 0) - (b - a)
+            if p.get("dura") and "folga" not in p and "trecho" not in p:   # mesma duração do vídeo original, sem cortar a voz
+                if boca is None: b = min(dur, a + p["dura"])
+                elif falta > 0: b = min(dur, b + falta); a = max(0, min(a, b - p["dura"]))
             _g[i] = (max(0, a), min(dur, b), boca, nota)
         a, b, boca, nota = _g[i]; n = max(1, round((b - a) * FPS))
         L.append(dict(id=i, p=p, a=a, n=n, q0=quadro, t=quadro / FPS, boca=boca, nota=nota)); quadro += n
@@ -209,21 +239,41 @@ def som(ep, L):
     x = voz + resto; n = min(int(.3 * SR), N); x[-n:] *= np.linspace(1, 0, n)[:, None]; return x * min(1, .95 / max(np.abs(x).max(), 1e-4))
 
 
-def lufs(arq):
-    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", str(arq), "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+def lufs(arq, antes=""):
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-i", str(arq), "-vn", "-af", antes + "ebur128", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
     return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1])
+
+
+LIMITE = "alimiter=limit=0.8:level=disabled"
+
+
+def achar_ganho(wav):
+    """Quanto aumentar pra sair em -14 LUFS, já contando o que o limitador segura."""
+    g = -14 - lufs(wav)
+    for _ in range(3):
+        d = -14 - lufs(wav, f"volume={g:.2f}dB,{LIMITE},")
+        if abs(d) < .1: break
+        g += d
+    return g
+
+
+def gravador():
+    """No Mac usa o chip de vídeo, que é bem mais rápido. Sem ele, grava pelo processador."""
+    r = subprocess.run([ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=s={W}x{H}:r={FPS}:d=0.3", "-pix_fmt", "yuv420p", "-c:v", "h264_videotoolbox", "-b:v", "12M", "-f", "null", "-"], capture_output=True) if sys.platform == "darwin" else None
+    return ["-c:v", "h264_videotoolbox", "-b:v", "12M"] if r and not r.returncode else ["-c:v", "libx264", "-crf", "17", "-preset", "fast"]
 
 
 def gerar(ep, final):
     L = linha(ep, final); C = legendas(ep, L); out = ep.pasta / "saida"; out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
-        wav = Path(t) / "som.wav"; gravar_som(wav, som(ep, L)); ganho = -14 - lufs(wav); canos = []
+        wav = Path(t) / "som.wav"; gravar_som(wav, som(ep, L)); ganho = achar_ganho(wav); video = gravador(); canos = []
         for nome, caps in (("com", C), ("sem", [])):
             a = out / f"{final}-{nome}-legenda.mp4"
             canos.append((a, caps, subprocess.Popen([ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", str(wav),
                 "-map", "0:v", "-map", "1:a", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-                "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-af", f"volume={ganho:.2f}dB,alimiter=limit=0.8:level=disabled,aresample=48000", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", str(a)], stdin=subprocess.PIPE)))
-        for l in L:
+                *video, "-af", f"volume={ganho:.2f}dB,{LIMITE},aresample=48000", "-c:a", "aac", "-b:a", "256k", "-shortest", "-movflags", "+faststart", str(a)], stdin=subprocess.PIPE)))
+        for n, l in enumerate(L, 1):
+            print(f"{final}: gravando cena {n} de {len(L)}", flush=True)
             for k, q in enumerate(quadros(ep, l)):
                 for _, caps, c in canos: c.stdin.write((escrever(q.copy(), (l["q0"] + k) / FPS, caps) if caps else q).tobytes())
         for a, _, c in canos:
@@ -240,7 +290,9 @@ def main():
     if acao == "info":
         for f in ep.finais():
             L = linha(ep, f); print(f"\n{f}: {(L[-1]['q0'] + L[-1]['n']) / FPS:.1f} s")
-            for l in L: print(f"  {l['t']:6.2f}  plano {l['id']}  {l['n'] / FPS:.2f} s" + (f"  voz em {', '.join(f'{x[2]:.2f}' for x in l['boca'])} s" + ("  CONFERIR A BOCA" if l["nota"] < .6 else "") if l["boca"] is not None else "  sem fala"))
+            for l in L: print(f"  {l['t']:6.2f}  plano {l['id']}  {l['n'] / FPS:.2f} s" + (f"  voz em {', '.join(f'{x[2]:.2f}' for x in l['boca'])} s" + ("  CONFERIR A BOCA" if l["nota"] < .6 else "") if l["boca"] is not None else "  sem fala") + (f"  << ORIGINAL TEM {l['p']['dura']:.2f} s" if l["p"].get("dura") and abs(l["n"] / FPS - l["p"]["dura"]) > .3 else ""))
+            for a, b, x in legendas(ep, L):
+                if not .25 <= b - a <= 2.5: print(f"  CONFERIR A LEGENDA em {a:.2f} s: \"{x}\" fica {b - a:.2f} s na tela")
     elif acao == "foto" and len(resto) > 1:
         L = linha(ep, resto[0]); C = legendas(ep, L); (ep.pasta / "conferir").mkdir(exist_ok=True)
         for t in map(float, resto[1:]):

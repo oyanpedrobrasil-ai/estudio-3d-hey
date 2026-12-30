@@ -4,11 +4,12 @@ Modelo: Happy Wan, na fal.ai, 720p. O programa manda a imagem do plano e a voz n
 
 ## Ordem
 1. `estudio.py validar EP` e `estudio.py vozes EP`, sem erro.
-2. **Teste:** escolher o plano mais difícil que tenha fala. `custo EP ID`, dizer o valor, esperar o ok.
-3. `animar EP ID --aprovado VALOR`.
-4. `folha EP clipes ID`, conferir, mostrar o clipe e esperar o ok.
-5. `custo EP`, dizer quantos clipes, segundos e o total. Esperar o ok. `animar EP IDS --aprovado TOTAL`. Demora alguns minutos por clipe: rodar em segundo plano.
-6. Conferir todos.
+2. **Pedido x imagem, antes de pagar:** abrir `quadros/ID.png` ao lado de `pedido EP ID`, cena por cena. O pedido só pode falar do que aparece na imagem: quem está na cena, as mãos, os objetos, quem está no fundo. Não bateu, corrigir o `roteiro.json`. Fazer também com o lote inteiro, antes do passo 6.
+3. **Teste:** escolher o plano mais difícil que tenha fala. `custo EP ID`, dizer o valor, esperar o ok.
+4. `animar EP ID --aprovado VALOR`.
+5. `folha EP clipes ID`, conferir, mostrar o clipe e esperar o ok.
+6. `custo EP`, dizer quantos clipes, segundos e o total. Esperar o ok. `animar EP IDS --aprovado TOTAL`. Vão 4 por vez, uns 3 minutos ou mais cada: rodar em segundo plano e avisar a pessoa.
+7. Conferir todos.
 
 O `animar` recusa passar do valor aprovado e recusa pedir duas vezes o mesmo plano. Se a internet cair, usar `baixar`: o clipe já está pago.
 
